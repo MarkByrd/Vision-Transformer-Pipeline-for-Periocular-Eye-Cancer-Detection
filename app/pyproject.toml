@@ -1,7 +1,7 @@
 [project]
 name = "eyelid-cancer-app"
 version = "0.1.0"
-description = "Local web app for the iris-masked ViT-B/16 eyelid cancer classifier, with GMAR heatmaps and geometric landmark analysis."
+description = "Local web app for the iris-masked ViT-B/16 eyelid cancer classifier, with GMAR heatmaps and clinical evaluation records."
 readme = "README.md"
 # mediapipe 0.10.13 ships wheels up to Python 3.12.
 requires-python = ">=3.10,<3.13"

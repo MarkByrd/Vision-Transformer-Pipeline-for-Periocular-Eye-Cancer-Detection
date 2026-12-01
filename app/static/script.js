@@ -5,17 +5,6 @@
     const EXTENSIONS = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"];
     const COMMENTS_MAX = 500;
 
-    // Measurements returned by /api/landmarks (pixels in the 224x224 image).
-    const LANDMARK_ITEMS = [
-        { key: "palpebral_fissure_height", label: "Palpebral fissure height", unit: "px" },
-        { key: "palpebral_fissure_length", label: "Palpebral fissure length", unit: "px" },
-        { key: "aspect_ratio",             label: "Fissure aspect ratio",     unit: ""   },
-        { key: "iris_radius",              label: "Iris radius",              unit: "px" },
-        { key: "lesion_width",             label: "Lesion width",             unit: "px" },
-        { key: "lesion_height",            label: "Lesion height",            unit: "px" },
-        { key: "lesion_to_pupil_dist",     label: "Lesion-to-pupil distance", unit: "px" },
-    ];
-
     const $ = (id) => document.getElementById(id);
     const statusEl = $("status");
     const banner = $("banner");
@@ -151,13 +140,11 @@
             const card = el("article", "card");
             card.append(el("h3", "filename", batch[i].name), el("p", "muted", "Analysing…"));
             results.append(card);
-            // Classification and landmark analysis are independent; run both and
-            // show whichever succeeds.
-            const [pred, lm] = await Promise.allSettled([
-                post("/api/predict", batch[i]),
-                post("/api/landmarks", batch[i]),
-            ]);
-            buildCard(card, batch[i], pred, lm);
+            const pred = await post("/api/predict", batch[i]).then(
+                (value) => ({ status: "fulfilled", value }),
+                (reason) => ({ status: "rejected", reason }),
+            );
+            buildCard(card, batch[i], pred);
         }
 
         progress.textContent = `${batch.length} image${batch.length === 1 ? "" : "s"} analysed.`;
@@ -181,8 +168,8 @@
         return body;
     }
 
-    // ── Result card: model result, landmarks, then the three evaluation sections
-    function buildCard(card, file, pred, lm) {
+    // ── Result card: model result, then the three evaluation sections
+    function buildCard(card, file, pred) {
         card.replaceChildren();
         const head = el("div", "card-head");
         head.append(el("h3", "filename", file.name));
@@ -191,7 +178,7 @@
         head.append(savedTag);
         card.append(head);
 
-        card.append(resultSection(pred), landmarkSection(lm));
+        card.append(resultSection(pred));
 
         if (pred.status !== "fulfilled") {
             card.append(el("p", "muted", "This image can't be evaluated because the model did not produce a result."));
@@ -214,9 +201,13 @@
         const r = pred.value;
         const body = el("div", "result-body");
         const summary = el("div", "summary");
+        const kind = r.prediction === "Malignant" ? "malignant" : "benign";
+        const confidence = el("p", "confidence " + kind, `${r.confidence}%`);
+        confidence.append(el("span", "confidence-label", "confidence"));
         summary.append(
-            el("p", "prediction " + (r.prediction === "Malignant" ? "malignant" : "benign"), r.prediction),
-            el("p", "muted", `${r.confidence}% confidence · P(malignant) = ${r.probability_malignant.toFixed(3)}`),
+            el("p", "prediction " + kind, r.prediction),
+            confidence,
+            el("p", "muted", `P(malignant) = ${r.probability_malignant.toFixed(3)}`),
         );
         if (r.iris_method === "skipped") {
             summary.append(el("p", "warn", "No iris detected — image analysed without masking."));
@@ -228,36 +219,6 @@
             figure(dataUrl(r.heatmap), "GMAR attention"),
         );
         body.append(summary, images);
-        section.append(body);
-        return section;
-    }
-
-    function landmarkSection(lm) {
-        const section = el("section", "block");
-        section.append(el("h4", "", "Geometric landmark analysis"));
-
-        if (lm.status !== "fulfilled") {
-            section.append(el("p", "error-text", `Landmark analysis failed: ${lm.reason.message}`));
-            return section;
-        }
-
-        const m = lm.value.measurements || {};
-        const rows = LANDMARK_ITEMS.filter((item) => m[item.key] != null).map((item) => {
-            const tr = document.createElement("tr");
-            tr.append(el("td", "", item.label), el("td", "value", `${m[item.key]}${item.unit ? " " + item.unit : ""}`));
-            return tr;
-        });
-
-        let detail;
-        if (rows.length) {
-            detail = document.createElement("table");
-            detail.append(...rows);
-        } else {
-            detail = el("p", "muted", "No anatomical landmarks detected in this image.");
-        }
-
-        const body = el("div", "landmarks-body");
-        body.append(figure(dataUrl(lm.value.annotated_image), "Landmark overlay"), detail);
         section.append(body);
         return section;
     }
@@ -424,6 +385,7 @@
         const form = new FormData();
         form.append("record", JSON.stringify(record));
         form.append("original", entry.file, entry.file.name);
+        form.append("masked", base64ToBlob(r.masked_image, "image/jpeg"), "masked.jpg");
         form.append("gmar", base64ToBlob(r.heatmap, "image/jpeg"), "gmar.jpg");
         const annotated = await entry.annotator.toPNG();
         if (annotated) form.append("annotated", annotated, "annotated.png");

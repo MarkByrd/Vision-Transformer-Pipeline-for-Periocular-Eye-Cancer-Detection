@@ -177,8 +177,21 @@ main {
     gap: 20px;
 }
 .prediction { font-size: 1.6rem; font-weight: 800; }
-.prediction.benign { color: var(--benign); }
-.prediction.malignant { color: var(--malignant); }
+.confidence {
+    font-size: 2.6rem;
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    margin: 4px 0 6px;
+}
+.confidence-label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+.prediction.benign, .confidence.benign { color: var(--benign); }
+.prediction.malignant, .confidence.malignant { color: var(--malignant); }
 .muted { color: var(--muted); font-size: 0.85rem; }
 .warn { color: var(--warn); font-size: 0.8rem; margin-top: 8px; }
 .error-text { color: var(--malignant); font-size: 0.9rem; white-space: pre-line; }
@@ -196,16 +209,6 @@ figure img {
 }
 figcaption { text-align: center; font-size: 0.75rem; color: var(--muted); margin-top: 6px; }
 
-.landmarks-body {
-    display: grid;
-    grid-template-columns: 180px 1fr;
-    gap: 20px;
-    align-items: start;
-}
-.landmarks-body table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-.landmarks-body td { padding: 6px 0; border-bottom: 1px solid var(--border); }
-.landmarks-body tr:last-child td { border-bottom: none; }
-.landmarks-body td.value { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 
 /* ── Forms ──────────────────────────────────────────────────────────────── */
 .form-block { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; }
@@ -278,6 +281,6 @@ footer {
 }
 
 @media (max-width: 640px) {
-    .result-body, .landmarks-body, .form-block { grid-template-columns: 1fr; }
+    .result-body, .form-block { grid-template-columns: 1fr; }
     .drop-zone { padding: 40px 16px; }
 }

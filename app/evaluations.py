@@ -9,6 +9,7 @@ Each saved evaluation becomes one folder under the data directory:
             record.json              all form fields, AI result, references to the images
             original.<ext>           the uploaded file, byte-for-byte
             annotated.png            original + the user's lines (only if they drew any)
+            masked.jpg               the iris-masked image the model was given
             gmar.jpg                 GMAR attention overlay shown to the user
 
 The folder is written under a temporary name and renamed when complete, so a crash
@@ -37,7 +38,7 @@ CSV_COLUMNS = [
     "clinical_user", "evaluation_datetime", "performance", "comments",
     "consultant", "medical_assessment", "medical_comments",
     "model", "prediction", "confidence", "probability_malignant", "iris_method",
-    "original_filename", "original_image", "annotated_image", "gmar_image",
+    "original_filename", "original_image", "annotated_image", "masked_image", "gmar_image",
 ]
 
 _lock = threading.Lock()
@@ -107,6 +108,7 @@ def save_evaluation(
     record: EvaluationIn,
     checkpoint_name: str,
     original: tuple[bytes, str],
+    masked_jpeg: bytes,
     gmar_jpeg: bytes,
     annotated_png: bytes | None,
 ) -> dict:
@@ -120,6 +122,7 @@ def save_evaluation(
         images = {
             "original": f"original{original_ext}",
             "annotated": "annotated.png" if annotated_png else None,
+            "masked": "masked.jpg",
             "gmar": "gmar.jpg",
         }
         doc = {
@@ -137,6 +140,7 @@ def save_evaluation(
         try:
             tmp.mkdir()
             (tmp / images["original"]).write_bytes(original_bytes)
+            (tmp / images["masked"]).write_bytes(masked_jpeg)
             (tmp / images["gmar"]).write_bytes(gmar_jpeg)
             if annotated_png:
                 (tmp / images["annotated"]).write_bytes(annotated_png)
@@ -171,8 +175,10 @@ def _append_csv(path: Path, doc: dict) -> None:
         "original_filename": doc["original_filename"],
         "original_image": f"{folder}/{im['original']}",
         "annotated_image": f"{folder}/{im['annotated']}" if im["annotated"] else "",
+        "masked_image": f"{folder}/{im['masked']}",
         "gmar_image": f"{folder}/{im['gmar']}",
     }
+    _upgrade_csv_header(path)
     new_file = not path.exists()
     # utf-8-sig so Excel opens names with accents correctly.
     with open(path, "a", newline="", encoding="utf-8-sig" if new_file else "utf-8") as f:
@@ -180,3 +186,23 @@ def _append_csv(path: Path, doc: dict) -> None:
         if new_file:
             writer.writeheader()
         writer.writerow(row)
+
+
+def _upgrade_csv_header(path: Path) -> None:
+    """Rewrite an evaluations.csv made by an older version with the current columns.
+
+    Existing rows keep their values; columns they didn't have are left blank.
+    """
+    if not path.exists():
+        return
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames == CSV_COLUMNS:
+            return
+        rows = list(reader)
+    tmp = path.with_suffix(".csv.tmp")
+    with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore", restval="")
+        writer.writeheader()
+        writer.writerows(rows)
+    tmp.replace(path)

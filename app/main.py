@@ -1,7 +1,6 @@
 """
 GAOIS - Eyelid Cancer Detection: local web app for the Iris-Masked Periocular
-Transformer (ViT-B/16), with geometric landmark analysis and clinical evaluation
-records.
+Transformer (ViT-B/16), with clinical evaluation records.
 
     uv run main.py            # then open http://127.0.0.1:8000
 
@@ -28,7 +27,6 @@ from pydantic import ValidationError
 
 from evaluations import EvaluationIn, ensure_data_dir, save_evaluation
 from inference import Classifier, pick_device
-from landmarks import run_landmark_analysis
 
 MODEL_NAME = "Iris-Masked Periocular Transformer"
 APP_DIR = Path(__file__).resolve().parent
@@ -112,16 +110,6 @@ def read_image(file: UploadFile) -> Image.Image:
 # Endpoints are sync (def, not async def): FastAPI runs them in a worker
 # thread, so image processing doesn't block the event loop.
 
-@app.post("/api/landmarks")
-def landmarks(file: UploadFile = File(...)):
-    img_rgb = np.array(read_image(file).resize((224, 224)))
-    annotated_bgr, measurements = run_landmark_analysis(cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR))
-    return {
-        "annotated_image": encode_jpeg(cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)),
-        "measurements": measurements,
-    }
-
-
 @app.post("/api/predict")
 def predict(file: UploadFile = File(...)):
     if classifier is None:
@@ -150,10 +138,11 @@ def read_limited(file: UploadFile, limit: int, label: str) -> bytes:
 def create_evaluation(
     record: str = Form(...),
     original: UploadFile = File(...),
+    masked: UploadFile = File(...),
     gmar: UploadFile = File(...),
     annotated: UploadFile | None = File(None),
 ):
-    """Save one evaluation record: the form fields as JSON plus the three images."""
+    """Save one evaluation record: the form fields as JSON plus the images."""
     try:
         evaluation = EvaluationIn.model_validate_json(record)
     except ValidationError as e:
@@ -166,6 +155,10 @@ def create_evaluation(
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(400, f"Unsupported original image type '{ext}'.")
     original_bytes = read_limited(original, MAX_FILE_SIZE, "Original image")
+
+    masked_bytes = read_limited(masked, 5 * 1024 * 1024, "Iris-masked image")
+    if not masked_bytes.startswith(b"\xff\xd8"):
+        raise HTTPException(400, "Iris-masked image must be a JPEG.")
 
     gmar_bytes = read_limited(gmar, 5 * 1024 * 1024, "GMAR image")
     if not gmar_bytes.startswith(b"\xff\xd8"):
@@ -180,7 +173,7 @@ def create_evaluation(
     try:
         return save_evaluation(
             DATA_DIR, evaluation, MODEL_PATH.name,
-            (original_bytes, ext), gmar_bytes, annotated_bytes,
+            (original_bytes, ext), masked_bytes, gmar_bytes, annotated_bytes,
         )
     except OSError as e:
         raise HTTPException(500, f"Could not write the evaluation record: {e}")

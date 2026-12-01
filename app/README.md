@@ -3,13 +3,12 @@
 Local web app for the hospital evaluation of the **Iris-Masked Periocular Transformer**
 (the ViT-B/16 trained in `../ViTbackend/`). For each uploaded image it shows:
 
-1. the model's prediction (benign / malignant), confidence and GMAR attention heatmap;
-2. a geometric landmark analysis (OpenCV, no model): iris, eye corners, eyelid margins,
-   lesion bounding box and the distances between them;
-3. an **Evaluation** form for the Clinical User;
-4. an **Image Annotation** area where the user draws lines over the original image to mark
+1. the model's prediction (benign / malignant), confidence, the iris-masked image the model
+   was given, and the GMAR attention heatmap;
+2. an **Evaluation** form for the Clinical User;
+3. an **Image Annotation** area where the user draws lines over the original image to mark
    the region that should influence the model's decision;
-5. a **Medical Assessment** form for the Consultant.
+4. a **Medical Assessment** form for the Consultant.
 
 One **Save Evaluation** button at the bottom saves one record per image (see
 [Evaluation records](#evaluation-records)). This implements the *GAOIS Functional
@@ -23,7 +22,6 @@ This folder is self-contained: it does not import anything from `ViTbackend/`.
 |---|---|
 | `main.py` | FastAPI server: serves the UI and the `/api/*` endpoints. Run this. |
 | `inference.py` | `Classifier`: loads the checkpoint and runs one image through the same preprocessing as `ViTbackend/cancer_dataset.py` (CLAHE → centre-crop → resize → iris mask, unmasked if no iris is found) → ViT → GMAR. No web code. |
-| `landmarks.py` | `run_landmark_analysis()`: Hough-circle iris, estimated canthi, Canny eyelid margins, dark-blob lesion box, and pixel measurements on a 224×224 image. |
 | `evaluations.py` | Validates and writes evaluation records to the data folder. |
 | `model.py` | `MLPHead`, `FineTuneModel`, `ViTGMAR`, `overlay_cam_on_image`, copied from `ViTbackend/finetune.py` and `ViTbackend/gmar.py`. |
 | `iris_masking.py`, `face_landmarker.task` | Copies of the files in `ViTbackend/`. Inference must mask the iris exactly as training did, so keep these in sync with `ViTbackend/` if either changes. |
@@ -53,8 +51,7 @@ This folder is self-contained: it does not import anything from `ViTbackend/`.
 3. Open <http://127.0.0.1:8000>. Set `PORT` to use a different port.
 
 The app uses CUDA or Apple Silicon (MPS) if available, otherwise the CPU. If the
-checkpoint is missing or fails to load, the server still starts, the page shows why, and
-landmark analysis still works.
+checkpoint is missing or fails to load, the server still starts and the page shows why.
 
 ## Evaluation records
 
@@ -71,14 +68,19 @@ yourself. The startup log prints the folder in use.
     ├── record.json                 every form field, the AI result and the image references
     ├── original.jpg                the uploaded file, byte-for-byte (original extension)
     ├── annotated.png               original + the user's lines (only if lines were drawn)
+    ├── masked.jpg                  the iris-masked 224×224 image the model was given
     └── gmar.jpg                    the GMAR heatmap shown to the user
 ```
 
 `record.json` holds the record ID; the Clinical User's name, date/time, performance rating
 and comments; the Consultant's name, medical assessment and comments; the model name,
 prediction, confidence, P(malignant), iris-detection method and checkpoint file; the
-original filename; references to the three images; and the drawn lines as point lists
+original filename; references to the four images; and the drawn lines as point lists
 normalised to 0–1 of the image size.
+
+Records saved before `masked.jpg` was added don't have one. If `evaluations.csv` was
+created by that older version, the app adds the `masked_image` column the next time it
+saves, leaving it blank for the older rows.
 
 Required fields: Name of Clinical User and Performance. The Medical Assessment fields
 are optional, because the Consultant may not be present. Comments are limited to 500
@@ -98,5 +100,4 @@ are easy to find. Remove their rows from `evaluations.csv` as well.
 |---|---|---|---|
 | `/api/status` | GET | — | `{ ready, error }` |
 | `/api/predict` | POST | `file` (image, ≤ 10 MB) | `{ model, prediction, confidence, probability_malignant, iris_method, original_image, masked_image, heatmap }` (images are base64 JPEG, 224×224) |
-| `/api/landmarks` | POST | `file` (image, ≤ 10 MB) | `{ annotated_image, measurements }` (measurements in pixels of the 224×224 image) |
-| `/api/evaluations` | POST | `record` (JSON), `original` (image file), `gmar` (JPEG), `annotated` (PNG, optional) | `{ record_id, saved_at }`; 422 with the reason if a field is invalid |
+| `/api/evaluations` | POST | `record` (JSON), `original` (image file), `masked` (JPEG), `gmar` (JPEG), `annotated` (PNG, optional) | `{ record_id, saved_at }`; 422 with the reason if a field is invalid |
